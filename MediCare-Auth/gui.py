@@ -30,7 +30,7 @@ class App(ctk.CTk):
         self.configure(fg_color=CREAM)
         self.geometry("1120x720")
         self.minsize(365, 680)
-        self.logo = tk.PhotoImage(file=str(Path(__file__).parent / "assets" / "medicare-logo.png")).subsample(3)
+        self.logo = tk.PhotoImage(file=str(Path(__file__).parent / "assets" / "medicare-logo-display.png"))
         self.sign_in_screen()
 
     def screen(self, title, subtitle=None):
@@ -108,9 +108,9 @@ class App(ctk.CTk):
     def registration_page(self):
         outer = tk.Frame(self.page, bg=PALE)
         outer.place(relx=.5, rely=.5, anchor="center")
-        badge = ctk.CTkLabel(outer, text="♙+", width=48, height=48, corner_radius=12,
-                             fg_color="#295875", text_color=WHITE, font=("Helvetica", 21))
-        badge.pack()
+        self.registration_logo = tk.Label(outer, image=self.logo, bg=BLUE,
+                                          borderwidth=0, highlightthickness=0)
+        self.registration_logo.pack()
         tk.Label(outer, text="Create your account", font=("Helvetica", 25, "bold"),
                  fg=INK, bg=PALE).pack(pady=(10, 2))
         tk.Label(outer, text="Sign up to get started", fg=MUTED, bg=PALE).pack()
