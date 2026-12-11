@@ -23,7 +23,6 @@ class StoreUnavailable(RuntimeError):
 
 
 class UserStore(Protocol):
-    def google_user(self, subject: str, email: str) -> User: ...
     def get_user_by_email(self, email: str) -> User | None: ...
     def get_user_by_id(self, user_id: str) -> User | None: ...
     def create_user(self, email: str, role: str, password_hash: str) -> User: ...
@@ -32,12 +31,6 @@ class UserStore(Protocol):
 class MemoryStore:
     def __init__(self):
         self.users = {}
-        self.google_ids = {}
-
-    def google_user(self, subject, email):
-        if subject not in self.google_ids:
-            self.google_ids[subject] = self.create_user(email, "Patient", "external-google").id
-        return self.users[self.google_ids[subject]]
 
     def get_user_by_email(self, email):
         key = email.strip().casefold()

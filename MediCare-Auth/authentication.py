@@ -39,14 +39,6 @@ class Auth:
         self.store = store
         self.current = None
 
-    def start_google_session(self, subject, email):
-        # Called only after the provider verifies the token. Never link by email.
-        user = self.store.google_user(subject, email)
-        if user is None or user.role not in ROLES:
-            raise ValueError("Account unavailable.")
-        self.current = Identity(user.id, user.email, user.role)
-        return self.current
-
     def register_patient(self, email, password):
         email = email.strip().casefold()
         if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):

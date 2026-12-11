@@ -1,7 +1,4 @@
 import tkinter as tk
-from queue import Queue
-from threading import Thread
-import google_login
 from pathlib import Path
 
 import customtkinter as ctk
@@ -96,7 +93,6 @@ class App(ctk.CTk):
         self.login = self.form_button("Create account" if registering else "Sign in", action, primary=True)
         self.login.pack(fill="x", pady=(16, 0))
         self.message = self.label("", 12, "#96382E")
-        self.google_controls(self.body, PALE, above=False)
         signup = tk.Frame(self.body, bg=PALE)
         signup.pack(pady=10)
         self.switch = self.link(signup, "Back to sign in" if registering else "Create an account",
@@ -122,7 +118,6 @@ class App(ctk.CTk):
         card.pack(fill="x", pady=(20, 12))
         self.body = tk.Frame(card, bg=WHITE)
         self.body.pack(fill="both", padx=21, pady=17)
-        self.google_controls(self.body, WHITE, above=True)
         fields = []
         for label in ("Email", "Password", "Confirm Password"):
             tk.Label(self.body, text=label, fg=INK, bg=WHITE).pack(anchor="w", pady=(7, 3))
@@ -143,59 +138,6 @@ class App(ctk.CTk):
         tk.Label(footer, text="Already have an account?", bg=PALE, fg=MUTED).pack(side="left")
         self.link(footer, "Log in", self.sign_in_screen).pack(side="left")
         self.page.bind("<Configure>", lambda e: outer.place_configure(width=min(440, e.width-24)))
-
-    def google_controls(self, parent, background, above):
-        row = tk.Frame(parent, bg=background)
-        row.pack(fill="x", pady=6)
-        btn = ctk.CTkButton(row, text="Continue with Google", height=40, fg_color=WHITE,
-                            border_color=EDGE, border_width=1, text_color=BLUE, hover_color=PALE,
-                            command=self.google_sign_in)
-        divider = tk.Frame(row, bg=background)
-        for side in ("left", "right"):
-            tk.Frame(divider, height=1, bg=EDGE).pack(side=side, fill="x", expand=True)
-            if side == "left":
-                tk.Label(divider, text=" OR ", bg=background, fg=MUTED).pack(side="left")
-        for widget in ((btn, divider) if above else (divider, btn)):
-            widget.pack(fill="x", pady=4)
-        self.google_button = btn
-
-    def google_sign_in(self):
-        if not google_login.CLIENT_FILE:
-            self.show_error("Google sign-in needs the team's Desktop OAuth configuration.")
-            return
-        page = self.page
-        results = Queue()
-        self.google_button.configure(state="disabled")
-
-        def verify():
-            try:
-                results.put(google_login.verify_google_account())
-            except Exception:
-                results.put(None)
-
-        def finish():
-            if not page.winfo_exists():
-                return
-            if results.empty():
-                self.after(150, finish)
-                return
-            self.google_button.configure(state="normal")
-            account = results.get()
-            if account is None:
-                self.show_error("Google sign-in did not finish. Check setup or try again.")
-                return
-            try:
-                identity = self.auth.start_google_session(*account)
-            except DuplicateEmail:
-                self.show_error("This email already uses password sign-in.")
-                return
-            except (ValueError, StoreUnavailable):
-                self.show_error("Account unavailable.")
-                return
-            self.dashboard(identity)
-
-        Thread(target=verify, daemon=True).start()
-        self.after(150, finish)
 
     def label(self, text, size, color="#587681", bold=False):
         return tk.Label(self.body, text=text, bg=PALE, fg=color, anchor="w",

@@ -24,9 +24,6 @@ class SQLiteStore:
                     for role in ROLES:
                         db.execute("INSERT INTO users(username,password_hash,role) VALUES(?,?,?)",
                                    (role.lower()+"@medicare.example", hash_password("ClinicDemo!42"), role.lower()))
-            db.execute("""CREATE TABLE IF NOT EXISTS auth_google_users (
-                       subject TEXT PRIMARY KEY, user_id INTEGER NOT NULL UNIQUE
-                       REFERENCES users(user_id) ON DELETE CASCADE)""")
 
     @contextmanager
     def connection(self):
@@ -74,15 +71,3 @@ class SQLiteStore:
         with self.connection() as db:
             db.execute("BEGIN IMMEDIATE")
             return self.insert(db, email, role, password_hash)
-
-    def google_user(self, subject, email):
-        with self.connection() as db:
-            db.execute("BEGIN IMMEDIATE")
-            row = db.execute("""SELECT u.user_id,username,role,password_hash FROM users u
-                             JOIN auth_google_users g ON g.user_id=u.user_id WHERE g.subject=?""",
-                             (subject,)).fetchone()
-            if row:
-                return self.record(row)
-            user = self.insert(db, email, "Patient", "external-google")
-            db.execute("INSERT INTO auth_google_users VALUES(?,?)", (subject, user.id))
-            return user
