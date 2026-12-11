@@ -31,6 +31,7 @@ class App(ctk.CTk):
         self.geometry("1120x720")
         self.minsize(365, 680)
         self.logo = tk.PhotoImage(file=str(Path(__file__).parent / "assets" / "medicare-logo-display.png"))
+        self.light_logo = tk.PhotoImage(file=str(Path(__file__).parent / "assets" / "medicare-logo-light.png"))
         self.sign_in_screen()
 
     def screen(self, title, subtitle=None):
@@ -41,7 +42,7 @@ class App(ctk.CTk):
         self.panel.place(relx=0.5, rely=0.5, anchor="center")
         self.body = ctk.CTkFrame(self.panel, fg_color=WHITE)
         self.body.pack(padx=28, pady=24)
-        tk.Label(self.body, image=self.logo, bg=BLUE, borderwidth=0,
+        tk.Label(self.body, image=self.light_logo, bg=WHITE, borderwidth=0,
                  highlightthickness=0).pack()
         ctk.CTkLabel(self.body, text=title, text_color=INK,
                      font=("Helvetica", 27, "bold")).pack(pady=(18, 12))
@@ -69,7 +70,7 @@ class App(ctk.CTk):
         self.hero = tk.Canvas(self.page, background=BLUE, highlightthickness=0)
         self.hero.bind("<Configure>", self.draw_hero)
         self.body = tk.Frame(self.page, bg=PALE)
-        self.compact_logo = tk.Label(self.body, image=self.logo, bg=BLUE)
+        self.compact_logo = tk.Label(self.body, image=self.light_logo, bg=PALE, borderwidth=0)
         self.heading = self.label("Sign in to MediCare", 26, BLUE, bold=True)
         self.heading.pack(anchor="w")
         self.label("Use your workspace credentials to continue.", 13).pack(anchor="w", pady=(4, 18))
@@ -101,7 +102,7 @@ class App(ctk.CTk):
     def registration_page(self):
         outer = tk.Frame(self.page, bg=PALE)
         outer.place(relx=.5, rely=.5, anchor="center")
-        self.registration_logo = tk.Label(outer, image=self.logo, bg=BLUE,
+        self.registration_logo = tk.Label(outer, image=self.light_logo, bg=PALE,
                                           borderwidth=0, highlightthickness=0)
         self.registration_logo.pack()
         tk.Label(outer, text="Create your account", font=("Helvetica", 25, "bold"),
