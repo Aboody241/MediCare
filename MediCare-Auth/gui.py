@@ -41,15 +41,8 @@ class App(ctk.CTk):
         self.panel.place(relx=0.5, rely=0.5, anchor="center")
         self.body = ctk.CTkFrame(self.panel, fg_color=WHITE)
         self.body.pack(padx=28, pady=24)
-        brand = ctk.CTkFrame(self.body, fg_color=WHITE)
-        brand.pack()
-        mark = ctk.CTkFrame(brand, width=36, height=36, fg_color=WHITE)
-        mark.pack(side="left", padx=(0, 9))
-        for width, height in [(36, 12), (12, 36)]:
-            ctk.CTkFrame(mark, width=width, height=height, corner_radius=2,
-                         fg_color="#009E91").place(relx=.5, rely=.5, anchor="center")
-        ctk.CTkLabel(brand, text="MediCare", font=("Helvetica", 36, "bold"),
-                     text_color=INK).pack(side="left")
+        tk.Label(self.body, image=self.logo, bg=BLUE, borderwidth=0,
+                 highlightthickness=0).pack()
         ctk.CTkLabel(self.body, text=title, text_color=INK,
                      font=("Helvetica", 27, "bold")).pack(pady=(18, 12))
         if subtitle:
