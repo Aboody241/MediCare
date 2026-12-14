@@ -1,3 +1,4 @@
+from modules.dashboard_reports import get_dashboard_summary
 import customtkinter as ctk
 
 # CHANGE THIS to "patient", "doctor" or "admin" to test each one
@@ -37,12 +38,18 @@ for name in names:
         cards_row = ctk.CTkFrame(page, fg_color="transparent")
         cards_row.pack(pady=10)
 
-        for card_name in ["Today's Doses", "Upcoming Appointments", "Pending Renewals"]:
+        summary = get_dashboard_summary(1, role)
+        cards = {
+            "Today's Doses": summary["doses_today"],
+            "Upcoming Appointments": summary["appointments"],
+            "Pending Renewals": summary["renewals"],
+        }
+        for card_name, card_value in cards.items():
             card = ctk.CTkFrame(cards_row, width=190, height=110)
             card.pack(side="left", padx=10)
             card.pack_propagate(False)
             ctk.CTkLabel(card, text=card_name).pack(pady=(15, 5))
-            ctk.CTkLabel(card, text="--", font=("Arial", 26, "bold")).pack()
+            ctk.CTkLabel(card, text=str(card_value), font=("Arial", 26, "bold")).pack()
     else:
         ctk.CTkLabel(page, text="No data yet").pack()
 
