@@ -1,8 +1,8 @@
 import unittest
 from unittest.mock import Mock
-from authentication import Auth, hash_password
-from authorization import can_view_setup, view_setup
-from user_store import DuplicateEmail, MemoryStore, ROLES, User
+from modules.authentication import Auth, hash_password
+from modules.authorization import can_view_setup, view_setup
+from modules.user_store import DuplicateEmail, MemoryStore, ROLES, User
 
 
 class AuthTests(unittest.TestCase):

@@ -2,14 +2,9 @@ import tkinter as tk
 from pathlib import Path
 
 import customtkinter as ctk
-from authorization import can_view_setup, view_setup
-from user_store import DuplicateEmail, StoreUnavailable
+from gui.dashboard import show_dashboard
+from modules.user_store import DuplicateEmail, StoreUnavailable
 
-DESCRIPTIONS = {
-    "Admin": "Account administration workspace",
-    "Doctor": "Assigned patient workspace",
-    "Patient": "Personal prescription workspace",
-}
 
 
 BLUE = "#0B5974"
@@ -30,33 +25,9 @@ class App(ctk.CTk):
         self.configure(fg_color=CREAM)
         self.geometry("1120x720")
         self.minsize(365, 680)
-        self.logo = tk.PhotoImage(file=str(Path(__file__).parent / "assets" / "medicare-logo-display.png"))
-        self.light_logo = tk.PhotoImage(file=str(Path(__file__).parent / "assets" / "medicare-logo-light.png"))
+        self.logo = tk.PhotoImage(file=str(Path(__file__).resolve().parent.parent / "assets" / "medicare-logo-display.png"))
+        self.light_logo = tk.PhotoImage(file=str(Path(__file__).resolve().parent.parent / "assets" / "medicare-logo-light.png"))
         self.sign_in_screen()
-
-    def screen(self, title, subtitle=None):
-        for child in self.winfo_children():
-            child.destroy()
-        self.panel = ctk.CTkFrame(self, fg_color=WHITE, corner_radius=20,
-                                  border_width=1, border_color="#E5E0D9")
-        self.panel.place(relx=0.5, rely=0.5, anchor="center")
-        self.body = ctk.CTkFrame(self.panel, fg_color=WHITE)
-        self.body.pack(padx=28, pady=24)
-        tk.Label(self.body, image=self.light_logo, bg=WHITE, borderwidth=0,
-                 highlightthickness=0).pack()
-        ctk.CTkLabel(self.body, text=title, text_color=INK,
-                     font=("Helvetica", 27, "bold")).pack(pady=(18, 12))
-        if subtitle:
-            ctk.CTkLabel(self.body, text=subtitle, text_color=MUTED).pack()
-
-    def button(self, text, command, allowed=True):
-        button = ctk.CTkButton(self.body, text=text, command=command, height=42,
-                               corner_radius=8, font=("Helvetica", 16, "bold"),
-                               text_color=WHITE, text_color_disabled=MUTED,
-                               fg_color=TEAL if allowed else "#E3EAE7",
-                               hover_color="#00554E", state="normal" if allowed else "disabled")
-        button.pack(fill="x", pady=(7, 0))
-        return button
 
     def sign_in_screen(self, registering=False):
         self.auth.sign_out()
@@ -259,18 +230,4 @@ class App(ctk.CTk):
         self.dashboard(identity)
 
     def dashboard(self, identity):
-        self.screen(f"{identity.role} dashboard", DESCRIPTIONS[identity.role])
-        ctk.CTkLabel(self.body, text=identity.email, text_color=MUTED).pack(pady=(0, 12))
-        allowed = can_view_setup(identity)
-        self.action = self.button("View demo setup", self.open_setup, allowed)
-        self.message = ctk.CTkLabel(self.body, text="" if allowed else "Administrator access required.",
-                                    width=300, wraplength=290, text_color=MUTED)
-        self.message.pack(pady=6)
-        self.logout = self.button("Sign out", self.sign_in_screen)
-
-    def open_setup(self):
-        try:
-            result = view_setup(self.auth)
-        except PermissionError as error:
-            result = str(error)
-        self.message.configure(text=result)
+        show_dashboard(self, identity, on_logout=self.sign_in_screen)

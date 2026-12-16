@@ -1,9 +1,9 @@
-from authentication import Auth, hash_password
+from modules.authentication import Auth, hash_password
 import os
 from pathlib import Path
-from sqlite_store import SQLiteStore
-from gui import App
-from user_store import MemoryStore, ROLES
+from modules.storage import SQLiteStore
+from gui.login import App
+from modules.user_store import MemoryStore, ROLES
 
 
 def demo_store():
