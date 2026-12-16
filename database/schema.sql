@@ -17,13 +17,25 @@ CREATE TABLE patients (
     FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
 );
 
+-- FR-02: dates are ISO text (YYYY-MM-DD); end_date is empty for ongoing medicines.
 CREATE TABLE medications (
     medication_id INTEGER PRIMARY KEY AUTOINCREMENT,
     patient_id INTEGER NOT NULL,
     name TEXT NOT NULL,
+    dosage TEXT NOT NULL DEFAULT '',
     instructions TEXT,
-    schedule TEXT,
+    start_date TEXT,
+    end_date TEXT,
     FOREIGN KEY (patient_id) REFERENCES patients(patient_id) ON DELETE CASCADE
+);
+
+-- One row per daily dose time (HH:MM, 24-hour) of a medication.
+CREATE TABLE medication_times (
+    time_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    medication_id INTEGER NOT NULL,
+    dose_time TEXT NOT NULL,
+    UNIQUE (medication_id, dose_time),
+    FOREIGN KEY (medication_id) REFERENCES medications(medication_id) ON DELETE CASCADE
 );
 
 CREATE TABLE appointments (
@@ -102,6 +114,7 @@ CREATE TABLE demo_payments (
 
 CREATE INDEX idx_users_role ON users(role);
 CREATE INDEX idx_medications_patient_id ON medications(patient_id);
+CREATE INDEX idx_medication_times_medication_id ON medication_times(medication_id);
 CREATE INDEX idx_appointments_patient_id ON appointments(patient_id);
 CREATE INDEX idx_appointments_doctor_id ON appointments(doctor_id);
 
