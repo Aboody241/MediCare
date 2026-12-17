@@ -60,11 +60,14 @@ CREATE TABLE staff_assignments (
     FOREIGN KEY (patient_id) REFERENCES patients(patient_id) ON DELETE CASCADE
 );
 
+-- FR-03: one row per logged dose. dose_time is the scheduled dose ('YYYY-MM-DD HH:MM'),
+-- logged_at is when the patient answered (ISO date-time).
 CREATE TABLE dose_logs (
     dose_log_id INTEGER PRIMARY KEY AUTOINCREMENT,
     medication_id INTEGER NOT NULL,
     dose_time TEXT NOT NULL,
-    status TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('taken', 'skipped')),
+    logged_at TEXT,
     FOREIGN KEY (medication_id) REFERENCES medications(medication_id) ON DELETE CASCADE
 );
 
@@ -115,6 +118,7 @@ CREATE TABLE demo_payments (
 CREATE INDEX idx_users_role ON users(role);
 CREATE INDEX idx_medications_patient_id ON medications(patient_id);
 CREATE INDEX idx_medication_times_medication_id ON medication_times(medication_id);
+CREATE UNIQUE INDEX idx_dose_logs_dose ON dose_logs(medication_id, dose_time);
 CREATE INDEX idx_appointments_patient_id ON appointments(patient_id);
 CREATE INDEX idx_appointments_doctor_id ON appointments(doctor_id);
 

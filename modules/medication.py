@@ -85,8 +85,3 @@ def get_medicines(store, user_id, search="", status="All", today=None):
     rows = store.list_medications(user_id, search.strip(), status, (today or date.today()).isoformat())
     return [Medicine(row[0], row[1], row[2], tuple(sorted(row[6].split(","))) if row[6] else (),
                      row[4] or "", row[5] or "", row[3] or "") for row in rows]
-
-
-def mark_dose_taken(medicine_id):
-    """Mark a dose as taken. (Not built yet)"""
-    pass

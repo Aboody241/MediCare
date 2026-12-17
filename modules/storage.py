@@ -42,6 +42,19 @@ class SQLiteStore:
             FOREIGN KEY (medication_id) REFERENCES medications(medication_id) ON DELETE CASCADE)""")
         db.execute("CREATE INDEX IF NOT EXISTS idx_medication_times_medication_id"
                    " ON medication_times(medication_id)")
+        # FR-03 dose logs: older databases may lack the table, logged_at, or the one-log-per-dose index.
+        db.execute("""CREATE TABLE IF NOT EXISTS dose_logs (
+            dose_log_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            medication_id INTEGER NOT NULL,
+            dose_time TEXT NOT NULL,
+            status TEXT NOT NULL CHECK (status IN ('taken', 'skipped')),
+            logged_at TEXT,
+            FOREIGN KEY (medication_id) REFERENCES medications(medication_id) ON DELETE CASCADE)""")
+        if "logged_at" not in {row[1] for row in db.execute("PRAGMA table_info(dose_logs)")}:
+            db.execute("ALTER TABLE dose_logs ADD COLUMN logged_at TEXT")
+        db.execute("""DELETE FROM dose_logs WHERE dose_log_id NOT IN
+                      (SELECT MAX(dose_log_id) FROM dose_logs GROUP BY medication_id, dose_time)""")
+        db.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_dose_logs_dose ON dose_logs(medication_id, dose_time)")
         # Every patient account needs a patients row (older databases and demo seeds had none).
         db.execute("""INSERT INTO patients(user_id, name)
                       SELECT user_id, username FROM users
@@ -139,3 +152,36 @@ class SQLiteStore:
                 params.append(today)
             sql.append("GROUP BY m.medication_id ORDER BY m.name COLLATE NOCASE, m.medication_id")
             return db.execute(" ".join(sql), params).fetchall()
+
+    # ---- FR-03 dose reminders (values are checked in modules/reminders.py) ----
+
+    def doses_for_day(self, user_id, day):
+        """Rows of (medication_id, name, dosage, instructions, "HH:MM", logged status or None)
+        for every dose time of the patient's medicines that are active on day."""
+        with self.connection() as db:
+            return db.execute(
+                """SELECT m.medication_id, m.name, m.dosage, m.instructions, t.dose_time, l.status
+                   FROM medications m
+                   JOIN medication_times t ON t.medication_id = m.medication_id
+                   LEFT JOIN dose_logs l ON l.medication_id = m.medication_id
+                                        AND l.dose_time = ? || ' ' || t.dose_time
+                   WHERE m.patient_id = ? AND m.start_date <= ? AND (m.end_date IS NULL OR m.end_date >= ?)
+                   ORDER BY t.dose_time, m.name COLLATE NOCASE, m.medication_id""",
+                (day, self.patient_id(db, user_id), day, day)).fetchall()
+
+    def log_dose(self, user_id, medication_id, dose_time, status, logged_at):
+        """Save or change the log of one scheduled dose ('YYYY-MM-DD HH:MM')."""
+        day, clock = dose_time.split(" ")
+        with self.connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            scheduled = db.execute(
+                """SELECT 1 FROM medications m JOIN medication_times t ON t.medication_id = m.medication_id
+                   WHERE m.medication_id = ? AND m.patient_id = ? AND t.dose_time = ?
+                     AND m.start_date <= ? AND (m.end_date IS NULL OR m.end_date >= ?)""",
+                (medication_id, self.patient_id(db, user_id), clock, day, day)).fetchone()
+            if not scheduled:
+                raise LookupError("That dose is not on your schedule.")
+            db.execute("""INSERT INTO dose_logs(medication_id, dose_time, status, logged_at) VALUES(?,?,?,?)
+                          ON CONFLICT(medication_id, dose_time)
+                          DO UPDATE SET status = excluded.status, logged_at = excluded.logged_at""",
+                       (medication_id, dose_time, status, logged_at))

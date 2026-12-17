@@ -4,6 +4,7 @@ import customtkinter as ctk
 from modules.authorization import can_view_setup, view_setup
 from modules.dashboard_reports import get_dashboard_summary
 from gui.medicines import build_medicines_page
+from gui.reminders import build_reminders_page
 
 # the buttons each role can see
 SIDEBAR_ITEMS = {
@@ -61,6 +62,8 @@ def show_dashboard(app, identity, on_logout):
                 ctk.CTkLabel(card, text=str(card_value), font=("Arial", 26, "bold")).pack()
         elif name == "My Medicines":
             build_medicines_page(page, app.auth.store, identity)
+        elif name == "Reminders":
+            build_reminders_page(app, page, app.auth.store, identity)
         elif name == "Users & Roles" and can_view_setup(identity):
             message = ctk.CTkLabel(page, text="")
             ctk.CTkButton(page, text="View demo setup",
