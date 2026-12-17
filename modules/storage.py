@@ -6,12 +6,21 @@ from pathlib import Path
 from modules.user_store import DuplicateEmail, ROLES, StoreUnavailable, User
 
 
+class SlotTaken(ValueError):
+    def __init__(self):
+        super().__init__("Sorry, that time was just booked. Please choose another time.")
+
+
 SCHEMA_FILE = Path(__file__).resolve().parent.parent / "database" / "schema.sql"
 
 # Copying rows from an older database. Each column is copied from the old column of the
 # same name, else from its RENAMED source; FILLS gives the value when it is empty or missing.
 # Any other column only in the new schema takes its default.
 RENAMED = {("users", "email"): "username"}  # older schemas kept the email in username
+# Demo doctors: (email, name, specialty, (working days, start, end)); 0 = Monday ... 6 = Sunday
+DEMO_DOCTORS = (("doctor@medicare.example", "Dr. Sara Hassan", "General Practice", ((6, 0, 1, 2, 3), "09:00", "13:00")),
+                ("cardio@medicare.example", "Dr. Omar Farouk", "Cardiology", ((0, 2, 5), "16:00", "20:00")),
+                ("derma@medicare.example", "Dr. Mona Adel", "Dermatology", ((1, 3, 6), "11:00", "15:00")))
 FILLS = {("medications", "dosage"): "''", ("medications", "start_date"): "date('now')"}
 
 
@@ -43,6 +52,24 @@ class SQLiteStore:
                 from modules.authentication import hash_password
                 for role in ROLES:
                     self.insert(db, role.lower() + "@medicare.example", role, hash_password("ClinicDemo!42"))
+            if seed_demo:
+                self.seed_demo_doctors(db)
+
+    @staticmethod
+    def seed_demo_doctors(db):
+        """Add demo doctors with working hours, once (when no doctor has hours yet)."""
+        if db.execute("SELECT 1 FROM doctor_schedule").fetchone():
+            return
+        from modules.authentication import hash_password
+        for email, name, specialty, hours in DEMO_DOCTORS:
+            row = db.execute("SELECT user_id FROM users WHERE email=?", (email,)).fetchone()
+            doctor_id = row[0] if row else SQLiteStore.insert(
+                db, email, "Doctor", hash_password("ClinicDemo!42")).id
+            db.execute("UPDATE doctors SET full_name=?, specialty=? WHERE doctor_id=?",
+                       (name, specialty, doctor_id))
+            for day in hours[0]:
+                db.execute("INSERT INTO doctor_schedule(doctor_id, day_of_week, start_time, end_time)"
+                           " VALUES(?,?,?,?)", (doctor_id, day, hours[1], hours[2]))
 
     @staticmethod
     def upgrade(db):
@@ -222,3 +249,56 @@ class SQLiteStore:
                           ON CONFLICT(medication_id, dose_time)
                           DO UPDATE SET status = excluded.status, logged_at = excluded.logged_at""",
                        (medication_id, dose_time, status, logged_at))
+
+    # ---- FR-04 appointments (values are checked in modules/appointment.py) ----
+
+    def list_doctors(self):
+        """Rows of (doctor_id, full_name, specialty)."""
+        with self.connection() as db:
+            return db.execute("SELECT doctor_id, full_name, IFNULL(specialty, '') FROM doctors"
+                              " ORDER BY full_name").fetchall()
+
+    def working_hours(self, doctor_id, day_of_week):
+        """Rows of (start, end) for one doctor on one weekday."""
+        with self.connection() as db:
+            return db.execute("SELECT start_time, end_time FROM doctor_schedule"
+                              " WHERE doctor_id=? AND day_of_week=?", (doctor_id, day_of_week)).fetchall()
+
+    def booked_times(self, doctor_id, day):
+        """'HH:MM' of the doctor's appointments on a day that are not cancelled."""
+        with self.connection() as db:
+            rows = db.execute("SELECT date_time FROM appointments WHERE doctor_id=?"
+                              " AND status<>'cancelled' AND date_time LIKE ?", (doctor_id, day + " %"))
+            return [row[0][11:] for row in rows]
+
+    def book_appointment(self, user_id, doctor_id, date_time):
+        with self.connection() as db:
+            try:
+                cur = db.execute("INSERT INTO appointments(patient_id, doctor_id, date_time) VALUES(?,?,?)",
+                                 (self.patient_id(db, user_id), doctor_id, date_time))
+            except sqlite3.IntegrityError:  # uq_appointments_doctor_slot: the slot is taken
+                raise SlotTaken() from None
+            return cur.lastrowid
+
+    def list_appointments(self, user_id, role):
+        """Rows of (id, date_time, status, the other person's name) in time order."""
+        with self.connection() as db:
+            if role == "Patient":
+                return db.execute("""SELECT a.appointment_id, a.date_time, a.status, d.full_name
+                                     FROM appointments a JOIN doctors d ON d.doctor_id = a.doctor_id
+                                     WHERE a.patient_id = ? ORDER BY a.date_time""",
+                                  (self.patient_id(db, user_id),)).fetchall()
+            return db.execute("""SELECT a.appointment_id, a.date_time, a.status, p.name
+                                 FROM appointments a JOIN patients p ON p.patient_id = a.patient_id
+                                 WHERE a.doctor_id = ? ORDER BY a.date_time""", (user_id,)).fetchall()
+
+    def appointment(self, appointment_id):
+        """(patient's user_id, doctor_id, status) or None."""
+        with self.connection() as db:
+            return db.execute("""SELECT p.user_id, a.doctor_id, a.status
+                                 FROM appointments a JOIN patients p ON p.patient_id = a.patient_id
+                                 WHERE a.appointment_id = ?""", (appointment_id,)).fetchone()
+
+    def set_appointment_status(self, appointment_id, status):
+        with self.connection() as db:
+            db.execute("UPDATE appointments SET status=? WHERE appointment_id=?", (status, appointment_id))

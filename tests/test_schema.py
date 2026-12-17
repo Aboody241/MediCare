@@ -71,7 +71,7 @@ class SchemaTests(unittest.TestCase):
         self.assertEqual(store.get_user_by_email("doctor@medicare.example").role, "Doctor")
         doctor = store.create_user("new.doc@demo.example", "Doctor", hash_password("Strong!Pass1"))
         db = self.connect()
-        self.assertEqual(db.execute("SELECT COUNT(*) FROM doctors").fetchone()[0], 2)
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM doctors").fetchone()[0], 4)  # 3 demo doctors + 1
         self.assertEqual(db.execute("SELECT COUNT(*) FROM patients").fetchone()[0], 1)
         with self.assertRaises(sqlite3.IntegrityError):  # a doctor cannot stop being one
             db.execute("UPDATE users SET role='patient' WHERE user_id=?", (doctor.id,))
