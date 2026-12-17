@@ -380,3 +380,12 @@ class SQLiteStore:
                 db.execute("""UPDATE prescriptions SET prescription_date=? WHERE prescription_id =
                               (SELECT prescription_id FROM renewal_requests WHERE request_id=?)""",
                            (new_date, request_id))
+
+    # ---- dashboard numbers ----
+
+    def count_users(self, role=None):
+        """How many accounts there are, of one role ('patient', 'doctor', 'admin') or in all."""
+        with self.connection() as db:
+            if role:
+                return db.execute("SELECT COUNT(*) FROM users WHERE role=?", (role,)).fetchone()[0]
+            return db.execute("SELECT COUNT(*) FROM users").fetchone()[0]

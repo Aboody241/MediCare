@@ -50,18 +50,6 @@ def show_dashboard(app, identity, on_logout):
         if name == "Dashboard":
             cards_row = ctk.CTkFrame(page, fg_color="transparent")
             cards_row.pack(pady=10)
-            summary = get_dashboard_summary(identity.id, role)
-            cards = {
-                "Today's Doses": summary["doses_today"],
-                "Upcoming Appointments": summary["appointments"],
-                "Pending Renewals": summary["renewals"],
-            }
-            for card_name, card_value in cards.items():
-                card = ctk.CTkFrame(cards_row, width=190, height=110)
-                card.pack(side="left", padx=10)
-                card.pack_propagate(False)
-                ctk.CTkLabel(card, text=card_name).pack(pady=(15, 5))
-                ctk.CTkLabel(card, text=str(card_value), font=("Arial", 26, "bold")).pack()
         elif name == "My Medicines":
             build_medicines_page(page, app.auth.store, identity)
         elif name == "Appointments":
@@ -80,9 +68,22 @@ def show_dashboard(app, identity, on_logout):
         else:
             ctk.CTkLabel(page, text="No data yet").pack()
 
+    def show_cards():
+        """Fill the dashboard cards with fresh numbers (called each time Dashboard opens)."""
+        for child in cards_row.winfo_children():
+            child.destroy()
+        for card_name, card_value in get_dashboard_summary(app.auth.store, identity).items():
+            card = ctk.CTkFrame(cards_row, width=190, height=110)
+            card.pack(side="left", padx=10)
+            card.pack_propagate(False)
+            ctk.CTkLabel(card, text=card_name).pack(pady=(15, 5))
+            ctk.CTkLabel(card, text=str(card_value), font=("Arial", 26, "bold")).pack()
+
     def show_page(page_name):
         for p in pages.values():
             p.pack_forget()
+        if page_name == "Dashboard":
+            show_cards()
         pages[page_name].pack(fill="both", expand=True)
 
     for name in names:
