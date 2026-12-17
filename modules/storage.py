@@ -21,6 +21,9 @@ RENAMED = {("users", "email"): "username"}  # older schemas kept the email in us
 DEMO_DOCTORS = (("doctor@medicare.example", "Dr. Sara Hassan", "General Practice", ((6, 0, 1, 2, 3), "09:00", "13:00")),
                 ("cardio@medicare.example", "Dr. Omar Farouk", "Cardiology", ((0, 2, 5), "16:00", "20:00")),
                 ("derma@medicare.example", "Dr. Mona Adel", "Dermatology", ((1, 3, 6), "11:00", "15:00")))
+# Demo prescriptions for the demo patient, written by the first demo doctor: (details, date)
+DEMO_PRESCRIPTIONS = (("Metformin 500 mg, one tablet twice a day", "2026-11-01"),
+                      ("Atorvastatin 20 mg, one tablet at night", "2026-10-15"))
 FILLS = {("medications", "dosage"): "''", ("medications", "start_date"): "date('now')"}
 
 
@@ -54,6 +57,7 @@ class SQLiteStore:
                     self.insert(db, role.lower() + "@medicare.example", role, hash_password("ClinicDemo!42"))
             if seed_demo:
                 self.seed_demo_doctors(db)
+                self.seed_demo_prescriptions(db)
 
     @staticmethod
     def seed_demo_doctors(db):
@@ -70,6 +74,19 @@ class SQLiteStore:
             for day in hours[0]:
                 db.execute("INSERT INTO doctor_schedule(doctor_id, day_of_week, start_time, end_time)"
                            " VALUES(?,?,?,?)", (doctor_id, day, hours[1], hours[2]))
+
+    @staticmethod
+    def seed_demo_prescriptions(db):
+        """Give the demo patient two prescriptions, once (when there are no prescriptions yet)."""
+        if db.execute("SELECT 1 FROM prescriptions").fetchone():
+            return
+        patient = db.execute("""SELECT p.patient_id FROM patients p JOIN users u ON u.user_id = p.user_id
+                                WHERE u.email = 'patient@medicare.example'""").fetchone()
+        doctor = db.execute("SELECT user_id FROM users WHERE email=?", (DEMO_DOCTORS[0][0],)).fetchone()
+        if patient and doctor:
+            for details, day in DEMO_PRESCRIPTIONS:
+                db.execute("INSERT INTO prescriptions(patient_id, doctor_id, prescription_details,"
+                           " prescription_date) VALUES(?,?,?,?)", (patient[0], doctor[0], details, day))
 
     @staticmethod
     def upgrade(db):
@@ -302,3 +319,64 @@ class SQLiteStore:
     def set_appointment_status(self, appointment_id, status):
         with self.connection() as db:
             db.execute("UPDATE appointments SET status=? WHERE appointment_id=?", (status, appointment_id))
+
+    # ---- FR-05 prescription renewal (values are checked in modules/renewal.py) ----
+
+    def list_prescriptions(self, user_id):
+        """Rows of (id, details, date, doctor's name, latest request status, rejection reason)."""
+        with self.connection() as db:
+            return db.execute(
+                """SELECT p.prescription_id, p.prescription_details, IFNULL(p.prescription_date, ''),
+                          d.full_name, IFNULL(r.request_status, ''), IFNULL(r.rejection_reason, '')
+                   FROM prescriptions p
+                   JOIN doctors d ON d.doctor_id = p.doctor_id
+                   LEFT JOIN renewal_requests r ON r.request_id =
+                       (SELECT MAX(request_id) FROM renewal_requests WHERE prescription_id = p.prescription_id)
+                   WHERE p.patient_id = ? ORDER BY p.prescription_id""",
+                (self.patient_id(db, user_id),)).fetchall()
+
+    def prescription(self, prescription_id):
+        """(patient's user_id, latest request status or None) or None."""
+        with self.connection() as db:
+            return db.execute(
+                """SELECT pt.user_id, (SELECT request_status FROM renewal_requests
+                                       WHERE prescription_id = p.prescription_id
+                                       ORDER BY request_id DESC LIMIT 1)
+                   FROM prescriptions p JOIN patients pt ON pt.patient_id = p.patient_id
+                   WHERE p.prescription_id = ?""", (prescription_id,)).fetchone()
+
+    def add_renewal_request(self, prescription_id):
+        with self.connection() as db:
+            cur = db.execute("""INSERT INTO renewal_requests(prescription_id, patient_id)
+                                SELECT prescription_id, patient_id FROM prescriptions
+                                WHERE prescription_id = ?""", (prescription_id,))
+            return cur.lastrowid
+
+    def pending_renewals(self, doctor_id):
+        """Rows of (request_id, patient's name, prescription details, requested_at), oldest first."""
+        with self.connection() as db:
+            return db.execute(
+                """SELECT r.request_id, pt.name, p.prescription_details, r.requested_at
+                   FROM renewal_requests r
+                   JOIN prescriptions p ON p.prescription_id = r.prescription_id
+                   JOIN patients pt ON pt.patient_id = r.patient_id
+                   WHERE p.doctor_id = ? AND r.request_status = 'pending'
+                   ORDER BY r.request_id""", (doctor_id,)).fetchall()
+
+    def renewal_request(self, request_id):
+        """(doctor_id of the prescription, status) or None."""
+        with self.connection() as db:
+            return db.execute("""SELECT p.doctor_id, r.request_status FROM renewal_requests r
+                                 JOIN prescriptions p ON p.prescription_id = r.prescription_id
+                                 WHERE r.request_id = ?""", (request_id,)).fetchone()
+
+    def decide_renewal(self, request_id, doctor_id, status, reason, new_date):
+        """Save the doctor's answer. new_date (when approved) becomes the prescription's date."""
+        with self.connection() as db:
+            db.execute("""UPDATE renewal_requests SET request_status=?, reviewed_by=?, rejection_reason=?,
+                          decided_at=datetime('now') WHERE request_id=?""",
+                       (status, doctor_id, reason, request_id))
+            if new_date:
+                db.execute("""UPDATE prescriptions SET prescription_date=? WHERE prescription_id =
+                              (SELECT prescription_id FROM renewal_requests WHERE request_id=?)""",
+                           (new_date, request_id))

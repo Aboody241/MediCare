@@ -6,6 +6,7 @@ from modules.dashboard_reports import get_dashboard_summary
 from gui.appointments import build_appointments_page
 from gui.medicines import build_medicines_page
 from gui.reminders import build_reminders_page
+from gui.renewal import build_doctor_requests_page, build_patient_renewal_page
 
 # the buttons each role can see
 SIDEBAR_ITEMS = {
@@ -67,6 +68,10 @@ def show_dashboard(app, identity, on_logout):
             build_appointments_page(page, app.auth.store, identity)
         elif name == "Reminders":
             build_reminders_page(app, page, app.auth.store, identity)
+        elif name == "Prescription Renewal":
+            build_patient_renewal_page(page, app.auth.store, identity)
+        elif name == "Prescription Requests":
+            build_doctor_requests_page(page, app.auth.store, identity)
         elif name == "Users & Roles" and can_view_setup(identity):
             message = ctk.CTkLabel(page, text="")
             ctk.CTkButton(page, text="View demo setup",

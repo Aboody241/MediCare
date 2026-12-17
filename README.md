@@ -14,6 +14,7 @@ gui/
   dashboard.py       Role-based dashboard with sidebar, opened after sign-in
   medicines.py       Patient "My Medicines" page: add, list, search and filter
   reminders.py       Patient "Reminders" page and the pop-up when a dose is due
+  renewal.py         Patient "Prescription Renewal" and doctor "Prescription Requests" pages
 modules/
   authentication.py  Password hashing (PBKDF2), sign in / sign out, patient registration
   authorization.py   Role permission checks
@@ -22,7 +23,8 @@ modules/
   medication.py      Medicine input checks, add and list (FR-02)
   reminders.py       Today's doses, due doses, log a dose as taken/skipped (FR-03)
   appointment.py     (stub) booking and double-booking check
-  medical_records.py (stub) records and prescription renewals
+  renewal.py         Prescription renewal: request, approve or reject (FR-05)
+  medical_records.py (stub) patient records
   dashboard_reports.py (stub) numbers for the dashboard cards
 tests/               test_auth.py, test_medication.py, test_reminders.py
 ```
