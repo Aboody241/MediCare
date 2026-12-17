@@ -6,59 +6,94 @@ from pathlib import Path
 from modules.user_store import DuplicateEmail, ROLES, StoreUnavailable, User
 
 
+SCHEMA_FILE = Path(__file__).resolve().parent.parent / "database" / "schema.sql"
+
+# Copying rows from an older database. Each column is copied from the old column of the
+# same name, else from its RENAMED source; FILLS gives the value when it is empty or missing.
+# Any other column only in the new schema takes its default.
+RENAMED = {("users", "email"): "username"}  # older schemas kept the email in username
+FILLS = {("medications", "dosage"): "''", ("medications", "start_date"): "date('now')"}
+
+
+def run_schema(db):
+    statement = ""
+    for line in SCHEMA_FILE.read_text().splitlines(True):
+        statement += line
+        if sqlite3.complete_statement(statement):
+            db.execute(statement)
+            statement = ""
+
+
+def schema_objects(db):
+    """{(type, name): CREATE sql} of the tables, indexes and triggers in a database."""
+    return {(kind, name): sql for kind, name, sql in db.execute(
+        "SELECT type, name, sql FROM sqlite_master WHERE type IN ('table','index','trigger')"
+        " AND sql IS NOT NULL AND name NOT LIKE 'sqlite_%'")}
+
+
 class SQLiteStore:
     def __init__(self, path, seed_demo=False):
         self.path = path
         with self.connection() as db:
+            db.execute("PRAGMA foreign_keys=OFF")  # only while the tables are rebuilt
             db.execute("BEGIN IMMEDIATE")
-            if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='users'").fetchone():
-                schema = (Path(__file__).resolve().parent.parent / "database" / "schema.sql").read_text()
-                statement = ""
-                for line in schema.splitlines(True):
-                    statement += line
-                    if sqlite3.complete_statement(statement):
-                        db.execute(statement)
-                        statement = ""
-                if seed_demo:
-                    from modules.authentication import hash_password
-                    for role in ROLES:
-                        db.execute("INSERT INTO users(username,password_hash,role) VALUES(?,?,?)",
-                                   (role.lower()+"@medicare.example", hash_password("ClinicDemo!42"), role.lower()))
+            is_new = not db.execute("SELECT 1 FROM sqlite_master WHERE name='users'").fetchone()
             self.upgrade(db)
+            if is_new and seed_demo:
+                from modules.authentication import hash_password
+                for role in ROLES:
+                    self.insert(db, role.lower() + "@medicare.example", role, hash_password("ClinicDemo!42"))
 
     @staticmethod
     def upgrade(db):
-        """Bring databases made from an older schema.sql up to date (safe to run every start)."""
-        columns = {row[1] for row in db.execute("PRAGMA table_info(medications)")}
-        for column, definition in (("dosage", "TEXT NOT NULL DEFAULT ''"),
-                                   ("start_date", "TEXT"), ("end_date", "TEXT")):
-            if column not in columns:
-                db.execute(f"ALTER TABLE medications ADD COLUMN {column} {definition}")
-        db.execute("""CREATE TABLE IF NOT EXISTS medication_times (
-            time_id INTEGER PRIMARY KEY AUTOINCREMENT,
-            medication_id INTEGER NOT NULL,
-            dose_time TEXT NOT NULL,
-            UNIQUE (medication_id, dose_time),
-            FOREIGN KEY (medication_id) REFERENCES medications(medication_id) ON DELETE CASCADE)""")
-        db.execute("CREATE INDEX IF NOT EXISTS idx_medication_times_medication_id"
-                   " ON medication_times(medication_id)")
-        # FR-03 dose logs: older databases may lack the table, logged_at, or the one-log-per-dose index.
-        db.execute("""CREATE TABLE IF NOT EXISTS dose_logs (
-            dose_log_id INTEGER PRIMARY KEY AUTOINCREMENT,
-            medication_id INTEGER NOT NULL,
-            dose_time TEXT NOT NULL,
-            status TEXT NOT NULL CHECK (status IN ('taken', 'skipped')),
-            logged_at TEXT,
-            FOREIGN KEY (medication_id) REFERENCES medications(medication_id) ON DELETE CASCADE)""")
-        if "logged_at" not in {row[1] for row in db.execute("PRAGMA table_info(dose_logs)")}:
-            db.execute("ALTER TABLE dose_logs ADD COLUMN logged_at TEXT")
-        db.execute("""DELETE FROM dose_logs WHERE dose_log_id NOT IN
-                      (SELECT MAX(dose_log_id) FROM dose_logs GROUP BY medication_id, dose_time)""")
-        db.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_dose_logs_dose ON dose_logs(medication_id, dose_time)")
-        # Every patient account needs a patients row (older databases and demo seeds had none).
+        """Make the database match schema.sql (safe to run every start).
+
+        When any table, index or trigger differs from schema.sql, every table is rebuilt from
+        it and the old rows are copied over; rows that break the new rules are left out."""
+        reference = sqlite3.connect(":memory:")
+        run_schema(reference)
+        wanted = schema_objects(reference)
+        reference.close()
+        current = schema_objects(db)
+        if current != wanted:
+            for kind, name in current:
+                if kind in ("index", "trigger"):
+                    db.execute(f'DROP {kind.upper()} IF EXISTS "{name}"')
+            old_tables = [name for kind, name in current if kind == "table"]
+            for name in old_tables:
+                db.execute(f'ALTER TABLE "{name}" RENAME TO "old_{name}"')
+            run_schema(db)
+            for kind, table in wanted:
+                if kind != "table" or table not in old_tables:
+                    continue
+                old = {row[1] for row in db.execute(f'PRAGMA table_info("old_{table}")')}
+                pairs = []
+                for (column,) in db.execute(f'SELECT name FROM pragma_table_info("{table}")'):
+                    source = column if column in old else RENAMED.get((table, column))
+                    fill = FILLS.get((table, column))
+                    if source not in old:
+                        source = None
+                    if source and fill:
+                        pairs.append((column, f'COALESCE("{source}", {fill})'))
+                    elif source or fill:
+                        pairs.append((column, f'"{source}"' if source else fill))
+                if pairs:
+                    # Newest rows first, so a later duplicate (like a re-logged dose) wins.
+                    db.execute(f'INSERT OR IGNORE INTO "{table}" ({",".join(c for c, _ in pairs)})'
+                               f' SELECT {",".join(e for _, e in pairs)} FROM "old_{table}"'
+                               f' ORDER BY rowid DESC')
+            for name in old_tables:
+                db.execute(f'DROP TABLE "old_{name}"')
+        # Every patient and doctor account needs its own row (older databases had none).
         db.execute("""INSERT INTO patients(user_id, name)
-                      SELECT user_id, username FROM users
+                      SELECT user_id, email FROM users
                       WHERE role = 'patient' AND user_id NOT IN (SELECT user_id FROM patients)""")
+        db.execute("""INSERT INTO doctors(doctor_id, full_name)
+                      SELECT user_id, email FROM users
+                      WHERE role = 'doctor' AND user_id NOT IN (SELECT doctor_id FROM doctors)""")
+        if current != wanted:  # drop copied rows that point at something that no longer exists
+            for table, rowid, *_ in db.execute("PRAGMA foreign_key_check").fetchall():
+                db.execute(f'DELETE FROM "{table}" WHERE rowid=?', (rowid,))
 
     @contextmanager
     def connection(self):
@@ -77,18 +112,18 @@ class SQLiteStore:
     @staticmethod
     def record(row):
         if row:
-            user_id, username, role, encoded = row
-            return User(str(user_id), username, role.capitalize(), encoded)
+            user_id, email, role, encoded = row
+            return User(str(user_id), email, role.capitalize(), encoded)
 
     def get_user_by_email(self, email):
         with self.connection() as db:
-            rows = db.execute("SELECT user_id,username,role,password_hash FROM users WHERE username=? COLLATE NOCASE",
+            rows = db.execute("SELECT user_id,email,role,password_hash FROM users WHERE email=?",
                               (email.strip().casefold(),)).fetchmany(2)
             return self.record(rows[0]) if len(rows) == 1 else None
 
     def get_user_by_id(self, user_id):
         with self.connection() as db:
-            return self.record(db.execute("SELECT user_id,username,role,password_hash FROM users WHERE user_id=?",
+            return self.record(db.execute("SELECT user_id,email,role,password_hash FROM users WHERE user_id=?",
                                           (user_id,)).fetchone())
 
     @staticmethod
@@ -96,12 +131,14 @@ class SQLiteStore:
         email = email.strip().casefold()
         if not email or role not in ROLES or not password_hash:
             raise ValueError("Email, supported role and hash required.")
-        if db.execute("SELECT 1 FROM users WHERE username=? COLLATE NOCASE", (email,)).fetchone():
+        if db.execute("SELECT 1 FROM users WHERE email=?", (email,)).fetchone():
             raise DuplicateEmail(email)
-        cur = db.execute("INSERT INTO users(username,role,password_hash) VALUES(?,?,?)",
+        cur = db.execute("INSERT INTO users(email,role,password_hash) VALUES(?,?,?)",
                          (email, role.lower(), password_hash))
         if role == "Patient":
             db.execute("INSERT INTO patients(user_id, name) VALUES(?,?)", (cur.lastrowid, email))
+        elif role == "Doctor":
+            db.execute("INSERT INTO doctors(doctor_id, full_name) VALUES(?,?)", (cur.lastrowid, email))
         return User(str(cur.lastrowid), email, role, password_hash)
 
     def create_user(self, email, role, password_hash):

@@ -72,12 +72,21 @@ class ReminderTests(unittest.TestCase):
 
     def test_old_dose_logs_table_is_upgraded(self):
         with sqlite3.connect(self.path) as db:
-            db.executescript("""DROP INDEX idx_dose_logs_dose; DROP TABLE dose_logs;
+            db.executescript("""DROP TABLE dose_logs;
                 CREATE TABLE dose_logs (dose_log_id INTEGER PRIMARY KEY AUTOINCREMENT,
                     medication_id INTEGER NOT NULL, dose_time TEXT NOT NULL, status TEXT NOT NULL);""")
         db.close()
-        store = SQLiteStore(self.path)
         panadol = self.add("Panadol", "08:00")
+        with sqlite3.connect(self.path) as db:  # the old table allowed duplicates and bad times
+            db.executemany("INSERT INTO dose_logs(medication_id, dose_time, status) VALUES(?,?,?)",
+                           [(panadol, "2026-12-16 08:00", "skipped"), (panadol, "2026-12-16 08:00", "taken"),
+                            (panadol, "yesterday", "taken")])
+        db.close()
+        store = SQLiteStore(self.path)
+        with sqlite3.connect(self.path) as db:
+            self.assertEqual(db.execute("SELECT dose_time, status FROM dose_logs").fetchall(),
+                             [("2026-12-16 08:00", "taken")])  # newest kept, bad row left out
+        db.close()
         log_dose(store, self.patient, panadol, "2026-12-17 08:00", "taken", NOW)
         log_dose(store, self.patient, panadol, "2026-12-17 08:00", "taken", NOW)
         self.assertEqual(self.doses(), [("08:00", "Panadol", "taken")])
